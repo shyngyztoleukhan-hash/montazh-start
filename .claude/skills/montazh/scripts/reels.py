@@ -212,6 +212,7 @@ class Look:
     def __init__(s, plan, faces):
         st = STYLES[plan.get("style", "A")]
         s.st = st; s.key = plan.get("style", "A")
+        s.pill = bool(plan.get("sub_pill"))   # тёмная подложка под субтитры (светлая одежда/фон)
         s.acc = hexrgb(plan.get("accent") or st["accent"]); s.alt = hexrgb(st["alt"])
         # глаза: по faces.json (команда analyze), иначе ~ 800
         s.eye = 800
@@ -255,7 +256,7 @@ class Look:
         if k <= 0 or ko <= 0: return
         f = fit(s.st["key_font"], el["text"], 118, 800)
         y = s.st["sub_y"] if el.get("pos", "sub") == "sub" else 330
-        im = text_img(el["text"], f, s.acc + (255,), False)
+        im = text_img(el["text"], f, s.acc + (255,), s.pill)
         glow = im.filter(ImageFilter.GaussianBlur(16))
         put(cv, glow, 540, y, 0.8 + 0.2 * clamp(k, 0, 1.2), clamp(k) * ko * 0.9)
         put(cv, im, 540, y, 0.8 + 0.2 * clamp(k, 0, 1.2), clamp(k) * ko)
@@ -281,10 +282,16 @@ class Look:
                 cur = [x for x in c["items"] if x["s"] - 0.03 <= t]
                 if not cur: continue
                 x = cur[-1]
-                f = fit(s.st["word_font"], x["w"], 62, 700)
+                f = fit(s.st["word_font"], x["w"], 72 if s.pill else 62, 700)
                 k = ease((t - x["s"] + 0.03) / 0.1)
-                put(cv, text_img(x["w"].lower() if s.key == "B" else x["w"], f, (255, 255, 255, 255), True),
-                    540, s.st["sub_y"] + 10 * (1 - k), 1, k * ko)
+                wi = text_img(x["w"].lower() if s.key == "B" else x["w"], f, (255, 255, 255, 255), not s.pill)
+                if s.pill:
+                    bb = f.getbbox(x["w"]); asc, desc = f.getmetrics()
+                    pl = Image.new("RGBA", wi.size, (0, 0, 0, 0))
+                    ImageDraw.Draw(pl).rounded_rectangle((60 - 28, 60 + bb[1] - 18, wi.width - 60 + 28, 60 + bb[3] + 18),
+                                                         radius=22, fill=(12, 12, 12, 200))
+                    pl.alpha_composite(wi); wi = pl
+                put(cv, wi, 540, s.st["sub_y"] + 10 * (1 - k), 1, k * ko)
 
 
 def make_chunks(words, plan, tl):
