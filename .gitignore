@@ -1,0 +1,6 @@
+.work/
+1-исходник/*
+!1-исходник/.gitkeep
+__pycache__/
+*.tmp.mp4
+.DS_Store
