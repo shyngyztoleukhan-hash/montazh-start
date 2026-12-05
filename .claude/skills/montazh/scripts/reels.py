@@ -28,6 +28,7 @@ plan.json (времена — в секундах ИСХОДНИКА, движо
 import argparse, json, math, os, re, shutil, subprocess, sys, time, wave
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 VENV = "/opt/montazh"
 VPY = os.path.join(VENV, "bin", "python")
 FD = os.path.join(HERE, "..", "fonts")
@@ -156,8 +157,9 @@ class TL:
 try:
     from PIL import Image, ImageDraw, ImageFilter, ImageFont  # noqa: E402
     import numpy as np  # noqa: E402
+    import panels  # noqa: E402
 except ImportError:          # нужно только до первого setup
-    Image = ImageDraw = ImageFilter = ImageFont = np = None
+    Image = ImageDraw = ImageFilter = ImageFont = np = panels = None
 
 _fc = {}
 
@@ -267,15 +269,15 @@ class Look:
             1, ko, ease((t - el["s"]) / 0.35))
 
     # ---------- субтитры ----------
-    def subs(s, cv, t, chunks):
-        mode = s.st["sub"]
+    def subs(s, cv, t, chunks, y=None):
+        mode = s.st["sub"]; sy = y or s.st["sub_y"]
         for c in chunks:
             if not (c["s"] <= t < c["e"]): continue
             ko = clamp((c["e"] - t) / 0.1)
             if mode == "script":
                 txt = " ".join(x["w"] for x in c["items"]).lower()
                 f = fit(s.st["script_font"], txt, 88, 860)
-                put(cv, text_img(txt, f, (255, 255, 255, 255), True), 540, s.st["sub_y"], 1, ko,
+                put(cv, text_img(txt, f, (255, 255, 255, 255), True), 540, sy, 1, ko,
                     ease((t - c["s"]) / 0.3))
             else:   # одно слово за раз
                 cur = [x for x in c["items"] if x["s"] - 0.03 <= t]
@@ -284,7 +286,7 @@ class Look:
                 f = fit(s.st["word_font"], x["w"], 62, 700)
                 k = ease((t - x["s"] + 0.03) / 0.1)
                 put(cv, text_img(x["w"].lower() if s.key == "B" else x["w"], f, (255, 255, 255, 255), True),
-                    540, s.st["sub_y"] + 10 * (1 - k), 1, k * ko)
+                    540, sy + 10 * (1 - k), 1, k * ko)
 
 
 def make_chunks(words, plan, tl):
@@ -340,6 +342,19 @@ class Proj:
         faces = json.load(open(fj))["samples"] if os.path.exists(fj) else None
         s.look = Look(p, faces)
         s.els = [dict(el, s=s.tl.o(el["s"]), e=s.tl.o(el["e"])) for el in p["elements"]]
+        s.face_top = 380; s.chin = None
+        if faces:
+            tops = sorted(f["top"] for f in faces if f.get("top") is not None)
+            if tops: s.face_top = tops[len(tops) // 2]
+            chins = sorted(f["y1"] for f in faces if f.get("y1") is not None)
+            s.chin = chins[int(len(chins) * 0.8)] if chins else None   # низкое положение подбородка
+        else:
+            s.chin = None
+        for el in s.els:   # времена внутри панели → время ролика
+            if el["kind"] == "panel":
+                for it in el.get("items", []) + el.get("rows", []):
+                    for k_ in ("t", "x"):
+                        if k_ in it: it[k_] = s.tl.o(it[k_])
         for el in s.els:   # последний элемент у конца ролика — держим до конца, без затухания
             if el["e"] >= s.tl.dur - 0.3: el["e"] = s.tl.dur + 1.0
         s.chunks = make_chunks(p["words"], p, s.tl)
@@ -369,13 +384,20 @@ class Proj:
         return Image.frombytes("RGB", (W, H), r.stdout[:W * H * 3])
 
     def compose(s, fr, t):
+        pn = next((el for el in s.els if el["kind"] == "panel" and el["s"] <= t < el["e"] + panels.TR), None)
+        if pn:
+            cv, k = panels.layout(fr, pn, t, s.face_top, s.chin)
+            panels.draw(cv, pn, t, k, s.look.acc, font)
+            if not hidden(t, s.plan, s.tl, s.els):
+                s.look.subs(cv, t, s.chunks, y=panels.SUB_Y if k > 0.5 else None)
+            return cv.convert("RGB")
         z = zoom(t, s.els)
         if z > 1.001:
             ax, ay = 540, 1000
             fr = fr.resize((W, H), Image.BICUBIC, box=(ax - ax / z, ay - ay / z, ax + (W - ax) / z, ay + (H - ay) / z))
         cv = fr.convert("RGBA")
         for el in s.els:
-            if el["s"] - 0.05 <= t < el["e"] + 0.05:
+            if el["kind"] != "panel" and el["s"] - 0.05 <= t < el["e"] + 0.05:
                 getattr(s.look, el["kind"])(cv, el, t)
         if not hidden(t, s.plan, s.tl, s.els):
             s.look.subs(cv, t, s.chunks)
@@ -391,13 +413,17 @@ class Proj:
                     msgs.append("плакат «%s» близко к глазам (низ %d, глаза ~%d) — укажи \"y\" выше или убери bottom"
                                 % (el["big"], bottom, s.look.eye))
             if el["e"] - el["s"] < 0.6:
-                msgs.append("элемент «%s» короче 0.6 с" % (el.get("big") or el.get("text")))
+                msgs.append("элемент «%s» короче 0.6 с" % (el.get("big") or el.get("text") or el.get("type")))
         return msgs
 
 
 def cmd_sketch(a):
     pr = Proj(a.plan); p = pr.plan
-    ts = [(min(el["s"] + 0.45, el["e"] - 0.1), el.get("big") or el.get("text")) for el in pr.els]
+    def show(el):   # панель — когда все пункты уже появились
+        if el["kind"] != "panel": return min(el["s"] + 0.45, el["e"] - 0.1)
+        last = max([el["s"] + 0.45] + [i.get(k, 0) + 0.5 for i in el.get("items", []) + el.get("rows", []) for k in ("t", "x")])
+        return min(last, el["e"] - 0.1)
+    ts = [(show(el), el.get("big") or el.get("text") or el.get("title", "").replace("*", "") or "панель " + el.get("type", "")) for el in pr.els]
     free = [c for c in pr.chunks if not hidden((c["s"] + c["e"]) / 2, p, pr.tl, pr.els)]
     for c in free[::max(1, len(free) // 3)][:3]:
         ts.append(((c["s"] + c["e"]) / 2, "субтитры"))
@@ -459,8 +485,13 @@ def cmd_render(a):
     for el in pr.els:
         i = int(max(0, el["s"] - 0.03) * SR)
         for nm, g in ({"poster": [("boom", .22), ("swish", .06)], "box": [("pop", .2)], "neon": [("pop", .2)],
-                       "script": [("swish", .05)]}[el["kind"]]):
+                       "script": [("swish", .05)], "panel": [("swish", .08)]}[el["kind"]]):
             snd = B[nm]; mix[i:i + len(snd)] += snd[:len(mix) - i] * g * (np.abs(voice).max() + 1e-6)
+        for it in el.get("items", []) + el.get("rows", []):     # щелчки на пунктах панели
+            for k_, nm, g in (("t", "tick", .12), ("x", "swish", .05)):
+                if k_ in it:
+                    j = int(max(0, it[k_]) * SR); snd = B[nm]
+                    mix[j:j + len(snd)] += snd[:len(mix) - j] * g * (np.abs(voice).max() + 1e-6)
     mix = np.clip(mix[:L], -.98, .98)
     mw = os.path.join(wd, "mix.wav")
     with wave.open(mw, "wb") as w:
