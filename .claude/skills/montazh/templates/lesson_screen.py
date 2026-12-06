@@ -5,13 +5,13 @@ import numpy as np, cv2
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 ROOT = "/home/user/montazh-start"
-SRC = ROOT + "/1-исходник/video1.mp4"
+SRC = ROOT + "/1-исходник/video2.mp4"
+WD = ROOT + "/.work/video2"
 FD = ROOT + "/.claude/skills/montazh/fonts/"
 W, H, FPS, SR = 882, 1920, 30, 48000
 OR = (255, 138, 31)
-END = 159.3
-CUTS = [[6.19, 6.86], [14.5, 16.86], [40.53, 41.34], [52.76, 54.3], [56.62, 60.15], [90.32, 92.22],
-        [117.0, 125.7], [132.35, 132.79], [135.52, 136.34], [150.46, 151.0]]
+END = 303.05
+CUTS = json.load(open(WD + "/cuts.json"))
 SEGS, t0 = [], 0.0
 for a, b in CUTS:
     SEGS.append((t0, a)); t0 = b
@@ -36,19 +36,18 @@ def o2s(t):
 def F(name, size): return ImageFont.truetype(FD + name + ".ttf", size)
 
 # ---------- слова (написание исправлено, слова те же) ----------
-FIX = {"clod": "Claude", "гитхаб": "GitHub", "safari": "Safari", "сафари": "Safari", "google": "Google",
-       "apple": "Apple", "приват": "Private", "крейте": "Create", "abc": "A, B, C", "тех": "TECH",
-       "репозитары": "репозитории", "репозитария": "репозитория", "репозитарий": "репозиторий",
-       "телеграме": "Телеграме", "самоавтоматически": "само автоматически"}
-words = json.load(open(ROOT + "/.work/video1/plan.json"))["words"]
+FIX = {"clod": "Claude", "гитхаб": "GitHub", "apple": "Apple", "капкад": "CapCut", "max": "Max",
+       "ультра": "Ultra", "про": "Pro", "деньги": "тенге", "default": "Default", "назимаете": "нажимаете",
+       "репозаторий": "репозиторий", "скрип": "скрипт", "словно": "условно", "олд": "All", "селек": "select",
+       "install": "Install", "шангас": "SHYNGYZ", "оплачивайте": "оплачиваете"}
+words = json.load(open(WD + "/plan.json"))["words"]
 ws = []
 skip = set()
 for i, w in enumerate(words):
     if i in skip: continue
     t = w["w"]
-    if t == "не" and i + 1 < len(words) and words[i + 1]["w"] == "он" and 139 < w["s"] < 140:
-        ws.append(dict(w="неон", s=w["s"], e=words[i + 1]["e"])); skip.add(i + 1); continue
-    if t in ("пол", "след"): continue          # запинки
+    if t == "он" and i + 2 < len(words) and words[i + 1]["w"] == "ли" and words[i + 2]["w"] == "селект":
+        ws.append(dict(w="Only select", s=w["s"], e=words[i + 2]["e"])); skip |= {i + 1, i + 2}; continue
     t = FIX.get(t, t)
     ws.append(dict(w=t, s=w["s"], e=min(w["e"], w["s"] + 1.2)))
 # убрать слова, попавшие в вырезки, перевести в время ролика
@@ -58,7 +57,7 @@ for w in ws:
     if any(a <= mid < b for a, b in CUTS) or w["s"] >= END: continue
     out.append(dict(w=w["w"], s=s2o(w["s"]), e=s2o(min(w["e"], END))))
 WS = out
-INTRO = 4.0   # заставка, субтитры начинаются после
+INTRO = 4.3   # заставка, субтитры начинаются после
 # группы по 2–4 слова, разрыв на паузе
 CH, cur = [], []
 for i, w in enumerate(WS):
@@ -121,50 +120,113 @@ def intro_layer(t):
     d.text((W / 2, cy - 120 + 20 * (1 - a1)), lab, font=f0, fill=OR + (int(255 * a1),), anchor="mm")
     f1 = F("Montserrat-Black", 92)
     y1 = cy + 30 * (1 - a2)
-    d.text((W / 2, y1 - 50), "Добро", font=f1, fill=(255, 255, 255, int(255 * a2)), anchor="mm")
-    d.text((W / 2, y1 + 50), "пожаловать", font=f1, fill=(255, 255, 255, int(255 * a2)), anchor="mm")
+    d.text((W / 2, y1 - 50), "Второй", font=f1, fill=(255, 255, 255, int(255 * a2)), anchor="mm")
+    d.text((W / 2, y1 + 50), "урок", font=f1, fill=(255, 255, 255, int(255 * a2)), anchor="mm")
     # оранжевая линия растёт
     lw = int(260 * ease((t - 0.9) / 0.6)) * (1 if fade_out > 0.02 else 0)
     if lw > 2:
         d.rounded_rectangle((W / 2 - lw / 2, cy + 128, W / 2 + lw / 2, cy + 136), radius=4,
                             fill=OR + (int(255 * fade_out),))
     f2 = F("Montserrat-Medium", 36)
-    d.text((W / 2, cy + 190 + 20 * (1 - a3)), "Урок 1 · Регистрация в GitHub", font=f2,
+    d.text((W / 2, cy + 190 + 20 * (1 - a3)), "Урок 2 · Регистрация в Claude", font=f2,
            fill=(235, 235, 235, int(255 * a3)), anchor="mm")
     return np.array(im)
 
-# ---------- плашка Telegram ----------
-TG_S, TG_E = s2o(76.6), s2o(83.2)
-def tg_layer(t):
-    a = min(1, (t - TG_S) / 0.25, (TG_E - t) / 0.25)
-    if a <= 0: return None, 0
-    pw, ph = 720, 190
-    im = Image.new("RGBA", (pw + 40, ph + 40), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
-    d.rounded_rectangle((20, 20, 20 + pw, 20 + ph), radius=28, fill=(18, 18, 22, 225), outline=OR + (255,), width=3)
-    # замок
-    cx, cy = 20 + 70, 20 + ph / 2
-    d.rounded_rectangle((cx - 26, cy - 6, cx + 26, cy + 34), radius=7, fill=OR + (255,))
-    d.arc((cx - 18, cy - 38, cx + 18, cy + 6), 180, 360, fill=OR + (255,), width=7)
-    d.line((cx - 18, cy - 16, cx - 18, cy - 4), fill=OR + (255,), width=7)
-    d.line((cx + 18, cy - 16, cx + 18, cy - 4), fill=OR + (255,), width=7)
-    d.ellipse((cx - 6, cy + 6, cx + 6, cy + 18), fill=(18, 18, 22, 255))
-    fb = F("Montserrat-Bold", 34); fm = F("Montserrat-Medium", 28)
-    d.text((20 + 135, cy - 30), "Канал кажется пустым", font=fb, fill=(255, 255, 255, 255), anchor="lm")
-    d.text((20 + 135, cy + 22), "стоит запрет копирования", font=fm, fill=(255, 196, 140, 255), anchor="lm")
-    d.text((20 + 135, cy + 58), "внутри всё есть", font=F("Montserrat-Medium", 24), fill=(190, 190, 190, 255), anchor="lm")
-    return np.array(im), a
+# ---------- карточки на странице оплаты ----------
+PANELS = [
+    dict(s=63.3, e=100.15, title="ПОДПИСКА", items=[
+        dict(t=63.7, kind="stat", big="11 тысяч тенге", small="25 долларов"),
+        dict(t=83.6, kind="x", small="руками · ролик 2–3 минуты", big="больше 3 часов"),
+        dict(t=97.3, kind="x", small="через CapCut · минутный ролик", big="час времени")]),
+    dict(s=101.0, e=146.2, title="С CLAUDE", items=[
+        dict(t=106.7, kind="ok", big="монтаж за 2–3 минуты"),
+        dict(t=113.3, kind="ok", big="каждые 5 часов", small="один ролик"),
+        dict(t=123.4, kind="ok", big="4 роликов одновременно", small="в 4 разных чатах"),
+        dict(t=133.0, kind="ok", big="достаточно тарифа Pro", small="дальше — Max или Ultra", t2=136.3)]),
+]
+for P in PANELS:
+    P["so"], P["eo"] = s2o(P["s"]), s2o(P["e"])
+    for it in P["items"]:
+        it["to"] = s2o(it["t"]); it["t2o"] = s2o(it.get("t2", it["t"]))
+PX0, PX1, PY0 = 50, 832, 600
+HH = dict(stat=176, x=150, ok=134)
+def _ease(x): x = max(0, min(1, x)); return 1 - (1 - x) ** 3
+def card_img(it, show2):
+    cw, ch = PX1 - PX0 - 60, HH[it["kind"]] - 16
+    im = Image.new("RGBA", (cw, ch), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    d.rounded_rectangle((0, 0, cw - 1, ch - 1), radius=24, fill=(30, 30, 36, 255),
+                        outline=(OR + (255,)) if it["kind"] != "x" else (70, 70, 78, 255), width=2)
+    cx, cy = 62, ch // 2
+    if it["kind"] == "stat":
+        d.text((36, cy - 22), it["big"], font=F("Montserrat-ExtraBold", 54), fill=OR + (255,), anchor="lm")
+        d.text((38, cy + 36), it["small"], font=F("Montserrat-Medium", 30), fill=(220, 220, 220, 255), anchor="lm")
+        return im
+    if it["kind"] == "x":
+        d.ellipse((cx - 30, cy - 30, cx + 30, cy + 30), fill=(60, 60, 68, 255))
+        d.line((cx - 12, cy - 12, cx + 12, cy + 12), fill=(235, 235, 235, 255), width=6)
+        d.line((cx - 12, cy + 12, cx + 12, cy - 12), fill=(235, 235, 235, 255), width=6)
+        d.text((120, cy - 24), it["small"], font=F("Montserrat-Medium", 27), fill=(185, 185, 190, 255), anchor="lm")
+        d.text((120, cy + 22), it["big"], font=F("Montserrat-Bold", 40), fill=(255, 255, 255, 255), anchor="lm")
+        return im
+    d.ellipse((cx - 30, cy - 30, cx + 30, cy + 30), fill=OR + (255,))
+    d.line((cx - 14, cy + 1, cx - 4, cy + 12, cx + 15, cy - 11), fill=(20, 20, 24, 255), width=7, joint="curve")
+    if it.get("small") and show2:
+        d.text((120, cy - 20), it["big"], font=F("Montserrat-Bold", 38), fill=(255, 255, 255, 255), anchor="lm")
+        d.text((120, cy + 26), it["small"], font=F("Montserrat-Medium", 28), fill=(255, 196, 140, 255), anchor="lm")
+    else:
+        d.text((120, cy), it["big"], font=F("Montserrat-Bold", 38), fill=(255, 255, 255, 255), anchor="lm")
+    return im
+_cc = {}
+def panel_draw(fr, t):
+    for P in PANELS:
+        if not (P["so"] <= t <= P["eo"]): continue
+        a = min(_ease((t - P["so"]) / 0.3), _ease((P["eo"] - t) / 0.3))
+        y = PY0
+        lay = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(lay)
+        n = sum(1 for it in P["items"] if it["to"] - 0.05 <= t)
+        hgt = 80 + sum(HH[it["kind"]] * _ease((t - it["to"] + 0.05) / 0.3) for it in P["items"] if it["to"] - 0.05 <= t) + 6
+        hgt = int(max(hgt, 96))
+        d.rounded_rectangle((PX0, y, PX1, y + hgt), radius=34, fill=(14, 14, 18, 238))
+        d.text((PX0 + 32, y + 50), P["title"], font=F("Montserrat-Bold", 28), fill=OR + (255,), anchor="lm")
+        yy = y + 84
+        for it in P["items"]:
+            hh = HH[it["kind"]]
+            if it["to"] - 0.05 <= t:
+                k = _ease((t - it["to"] + 0.05) / 0.3)
+                show2 = t >= it["t2o"] - 0.05
+                key = (id(it), show2)
+                if key not in _cc: _cc[key] = card_img(it, show2)
+                c = _cc[key]
+                if k < 1: c = Image.blend(Image.new("RGBA", c.size, (0, 0, 0, 0)), c, k)
+                lay.alpha_composite(c, (PX0 + 30 + int(40 * (1 - k)), yy))
+            yy += hh
+        blend(fr, np.array(lay)[y:y + hgt + 4], 0, y, a)
 
 # ---------- размытие домашнего экрана ----------
-DISK = (655, 395, 840, 610); SAFARI = (355, 1685, 525, 1855)
-CLAUDE = (345, 610, 535, 820); CLAUDE_MENU = (165, 790, 720, 1765)
+CLAUDE = (355, 620, 525, 828)
 def keep_rects(ts):
-    if ts < 7.85: return [DISK]                      # домашний экран
-    if ts < 11.25: return [DISK]                     # меню Диска (файлы размыть)
-    if ts < 12.45: return []                         # открывается папка
-    if ts < 14.3: return [CLAUDE]                    # папка
-    if ts < 16.4: return [CLAUDE] if ts < 14.35 else []       # меню Claude
-    if ts < 19.85: return [SAFARI]                   # домашний экран → Safari
-    return None                                      # дальше без размытия
+    if ts < 7.3: return []                 # домашний экран — всё размыто
+    if ts < 8.35: return [CLAUDE]          # папка: виден только Claude
+    return None
+DET = {int(k): v for k, v in json.load(open(WD + "/det.json")).items()}
+NEAR = set()
+for f in DET:
+    for d_ in range(-4, 5): NEAR.add(f + d_)
+NOTIF = (51.2, 57.1)
+def priv_rects(ts):
+    f = int(round(ts * 30)); v = DET.get(f)
+    if v is None:
+        if f in NEAR: return "ALL"
+        return [(0, 100, W, 340)] if NOTIF[0] <= ts < NOTIF[1] else []
+    r = []
+    for k, (x, y, _) in v.items():
+        dx = x - 120
+        if k in ("brak", "tekst"): r.append((dx, y - 26, dx + 760, y + 74))
+        elif k == "block": r.append((dx, y - 30, dx + 760, H))
+        elif k == "greet": r.append((x - 30, y - 15, x + 810, y + 95))
+        elif k == "email": r.append((x - 15, y - 10, x + 670, y + 70))
+    if NOTIF[0] <= ts < NOTIF[1]: r.append((0, 100, W, 340))
+    return r
 
 _mk = {}
 def mask_for(keep):
@@ -178,22 +240,26 @@ def mask_for(keep):
 def process(fr, t):
     ts = o2s(t)
     keep = keep_rects(ts)
-    if keep is not None or t < INTRO:
+    pr = priv_rects(ts)
+    if pr == "ALL": keep = []; pr = []
+    if keep is not None or t < INTRO or pr:
         small = cv2.resize(fr, (W // 4, H // 4), interpolation=cv2.INTER_AREA)
         bl = cv2.resize(cv2.GaussianBlur(small, (0, 0), 9), (W, H), interpolation=cv2.INTER_LINEAR)
         base = fr
         if keep is not None:
             m = mask_for(tuple(keep))
             base = (fr.astype(np.float32) * m + bl.astype(np.float32) * (1 - m)).astype(np.uint8)
+        if pr:
+            base = base.copy()
+            for (x0, y0, x1, y1) in pr:
+                x0, y0, x1, y1 = max(0, x0), max(0, y0), min(W, x1), min(H, y1)
+                if x1 > x0 and y1 > y0: base[y0:y1, x0:x1] = bl[y0:y1, x0:x1]
         if t < INTRO:
             k = 1.0 if t < INTRO - 0.5 else (INTRO - t) / 0.5
             base = (base.astype(np.float32) * (1 - k) + bl.astype(np.float32) * 0.45 * k).clip(0, 255).astype(np.uint8)
         fr = base
     if t < INTRO: blend(fr, intro_layer(t), 0, 0, 1)
-    if TG_S <= t <= TG_E:
-        lay, a = tg_layer(t)
-        if lay is not None:
-            y = int(840 + 20 * (1 - a)); blend(fr, lay, (W - lay.shape[1]) // 2, y, a)
+    panel_draw(fr, t)
     lay, a = sub_at(t)
     if lay is not None:
         blend(fr, lay, (W - lay.shape[1]) // 2, SUB_Y - lay.shape[0] // 2 + int(8 * (1 - a)), a)
@@ -215,7 +281,7 @@ def grab(ts):
 
 # ---------- звук ----------
 def clicks():
-    d = np.load(ROOT + "/.work/video1/diff.npy"); ev, last = [], -9
+    d = np.load(WD + "/diff.npy"); ev, last = [], -9
     for i, v in enumerate(d):
         ts = i / 30
         if v > 6 and ts - last > 1.2 and not any(a <= ts < b for a, b in CUTS) and ts < END and ts > 6:
@@ -258,7 +324,12 @@ def audio(wd):
         i = int(max(0, c) * SR); mix[i:i + len(T)] += T[:max(0, L - i)] * .22 * pk
     S = swish_snd(.6); mix[int(.1 * SR):int(.1 * SR) + len(S)] += S * .10 * pk
     for tt in (0.7, 1.1): i = int(tt * SR); mix[i:i + len(T)] += T * .2 * pk
-    i = int(TG_S * SR); mix[i:i + len(T)] += T * .25 * pk; S2 = swish_snd(.3); mix[i:i + len(S2)] += S2 * .06 * pk
+    S2 = swish_snd(.3)
+    for P in PANELS:
+        i = int(P["so"] * SR); mix[i:i + len(S2)] += S2 * .06 * pk
+        for it in P["items"]:
+            for tt in sorted({it["to"], it["t2o"]}):
+                i = int(tt * SR); mix[i:i + len(T)] += T * .25 * pk
     mix = np.clip(mix, -.98, .98)
     mw = wd + "/mix.wav"
     with wave.open(mw, "wb") as w:
@@ -273,24 +344,23 @@ def audio(wd):
     return mn
 
 def render(out, max_mb=90):
-    wd = ROOT + "/.work/video1"
+    wd = WD
     mn = audio(wd)
-    vp, vl = [], []
-    for i, (a, b) in enumerate(SEGS):
-        vp.append("[0:v]trim=%.4f:%.4f,setpts=PTS-STARTPTS[v%d]" % (a, b, i)); vl.append("[v%d]" % i)
-    vfc = ";".join(vp) + ";" + "".join(vl) + "concat=n=%d:v=1:a=0,fps=30,format=rgb24[vo]" % len(vl)
     N = int(round(DUR * FPS))
     kbps = int(min(10000, (max_mb * 8 * 1024 * 0.92) / DUR - 192))
-    dec = subprocess.Popen(["ffmpeg", "-v", "error", "-i", SRC, "-filter_complex", vfc, "-map", "[vo]",
-                            "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
+    dec = subprocess.Popen(["ffmpeg", "-v", "error", "-i", SRC, "-vf", "fps=30", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                           stdout=subprocess.PIPE)
     enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % (W, H),
                             "-r", str(FPS), "-i", "-", "-i", mn, "-map", "0:v", "-map", "1:a", "-c:v", "libx264",
                             "-preset", "medium", "-b:v", "%dk" % kbps, "-maxrate", "%dk" % int(kbps * 1.5),
                             "-bufsize", "%dk" % (kbps * 2), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
                             "-movflags", "+faststart", "-shortest", out], stdin=subprocess.PIPE)
-    n = 0
+    n = 0; si = -1; b = None
     while n < N:
-        b = dec.stdout.read(W * H * 3)
+        want = int(round(o2s(n / FPS) * FPS))
+        while si < want:
+            b = dec.stdout.read(W * H * 3); si += 1
+            if len(b) < W * H * 3: break
         if len(b) < W * H * 3: break
         fr = np.frombuffer(b, np.uint8).reshape(H, W, 3).copy()
         enc.stdin.write(process(fr, n / FPS).tobytes()); n += 1
@@ -299,21 +369,22 @@ def render(out, max_mb=90):
     print("ГОТОВО", out, "%.1f с" % DUR)
 
 def sketch(out):
-    shots = [(0.9, "заставка"), (2.2, "заставка"), (5.0, "размытие: виден только Диск"),
-             (9.0, "меню Диска размыто"), (13.0, "в папке виден только Claude"), (18.6, "виден только Safari"),
-             (30.0, "субтитры"), (79.0, "плашка на канале"), (110.0, "субтитры над клавиатурой"), (146.0, "субтитры")]
+    shots = [(0.9, "заставка"), (2.2, "заставка"), (7.8, "в папке виден только Claude"),
+             (12.0, "имя размыто"), (19.5, "история: видны только монтажи"), (28.0, "история: видны только монтажи"),
+             (41.5, "почта размыта"), (53.0, "сообщение размыто"), (90.0, "пункты: подписка"),
+             (138.0, "пункты: с Claude"), (153.0, "сессии монтажа"), (200.0, "субтитры")]
     tiles = []
     fl = F("Montserrat-Bold", 30)
     for ts, lab in shots:
         t = s2o(ts)
-        if ts < 4: t = ts
+        if ts < 4.3: t = ts
         fr = process(grab(o2s(t)), t)
         im = Image.fromarray(fr).resize((W // 2, H // 2))
         c = Image.new("RGB", (W // 2, H // 2 + 60), (20, 20, 20)); c.paste(im, (0, 60))
         ImageDraw.Draw(c).text((10, 30), "%d:%02d %s" % (t // 60, t % 60, lab), font=F("Montserrat-Bold", 20),
                                fill=(255, 200, 120), anchor="lm")
         tiles.append(c)
-    cols = 5; tw, th = tiles[0].size
+    cols = 6; tw, th = tiles[0].size
     S = Image.new("RGB", (cols * tw + (cols + 1) * 10, 2 * th + 30), (10, 10, 10))
     for i, c in enumerate(tiles): S.paste(c, (10 + (i % cols) * (tw + 10), 10 + (i // cols) * (th + 10)))
     S.save(out, quality=88); print("длина ролика %.1f с, клики: %d" % (DUR, len(clicks())), out)
