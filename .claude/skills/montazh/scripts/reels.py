@@ -210,7 +210,9 @@ def fit(fname, text, size, maxw, minsize=40):
 
 class Look:
     def __init__(s, plan, faces):
-        st = STYLES[plan.get("style", "A")]
+        st = dict(STYLES[plan.get("style", "A")])
+        if plan.get("sub_mode"): st["sub"] = plan["sub_mode"]
+        if plan.get("sub_y"): st["sub_y"] = plan["sub_y"]
         s.st = st; s.key = plan.get("style", "A")
         s.pill = bool(plan.get("sub_pill"))   # тёмная подложка под субтитры (светлая одежда/фон)
         s.acc = hexrgb(plan.get("accent") or st["accent"]); s.alt = hexrgb(st["alt"])
@@ -267,12 +269,47 @@ class Look:
         put(cv, text_img(el["text"], f, (255, 255, 255, 255), True), 540, el.get("y", s.st["sub_y"] if s.st["sub"] == "script" else 300),
             1, ko, ease((t - el["s"]) / 0.35))
 
+    def type(s, cv, el, t):
+        k = eio((t - el["s"]) / 0.25) * (1 - eio((t - el["e"] + 0.25) / 0.25))
+        if k <= 0: return
+        cv.alpha_composite(Image.new("RGBA", (W, H), (0, 0, 0, int(205 * k))))
+        txt = el["text"]; n = int(clamp((t - el["s"] - 0.2) / el.get("cps", 0.07), 0, len(txt)))
+        f = fit("Montserrat-ExtraBold", txt, 96, 920); shown = txt[:n]
+        full = tw(f, txt); x0 = 540 - full / 2; y = el.get("y", 900)
+        if shown:
+            im = text_img(shown, f, s.acc + (255,) if el.get("accent") else (255, 255, 255, 255), False)
+            put(cv, im, x0 + tw(f, shown) / 2, y, 1, k)
+        if (t * 2.2) % 1 < 0.6:
+            d = ImageDraw.Draw(cv); cx = x0 + (tw(f, shown) if shown else 0) + 10
+            d.rectangle((cx, y - f.size * 0.45, cx + 8, y + f.size * 0.4), fill=s.acc + (int(255 * k),))
+        if el.get("sub") and n >= len(txt):
+            k2 = ease((t - el["s"] - 0.2 - len(txt) * el.get("cps", 0.07) - 0.15) / 0.3)
+            put(cv, text_img(el["sub"], fit(s.st["script_font"], el["sub"], 84, 860), (255, 255, 255, 255), True),
+                540, y + 130, 1, k * k2, k2)
+
     # ---------- субтитры ----------
     def subs(s, cv, t, chunks):
         mode = s.st["sub"]
         for c in chunks:
             if not (c["s"] <= t < c["e"]): continue
             ko = clamp((c["e"] - t) / 0.1)
+            if mode == "chunk":   # 2–3 слова крупно, текущее слово белое, остальные чуть приглушены
+                f = fit("Montserrat-ExtraBold", " ".join(x["w"] for x in c["items"]), 78, 900)
+                txt = [x["w"] for x in c["items"]]; sp = tw(f, " "); ws = [tw(f, w) for w in txt]
+                tot = sum(ws) + sp * (len(txt) - 1); x0 = 540 - tot / 2; y = s.st["sub_y"]
+                k = ease((t - c["s"]) / 0.12)
+                if s.pill:
+                    bb = f.getbbox("Ау")
+                    pl = Image.new("RGBA", (W, 260), (0, 0, 0, 0))
+                    ImageDraw.Draw(pl).rounded_rectangle((x0 - 30, 130 + bb[1] - 60, x0 + tot + 30, 130 + bb[3] - 26),
+                                                         radius=26, fill=(10, 10, 12, 185))
+                    put(cv, pl, 540, y, 1, k * ko)
+                for w, wd, it in zip(txt, ws, c["items"]):
+                    cur = it["s"] - 0.03 <= t
+                    col = (255, 255, 255, 255) if cur else (255, 255, 255, 140)
+                    put(cv, text_img(w, f, col, not s.pill), x0 + wd / 2, y + 8 * (1 - k), 1.0 + (0.06 * (1 - ease((t - it["s"]) / 0.12)) if cur else 0), k * ko)
+                    x0 += wd + sp
+                continue
             if mode == "script":
                 txt = " ".join(x["w"] for x in c["items"]).lower()
                 f = fit(s.st["script_font"], txt, 88, 860)
@@ -306,7 +343,7 @@ def make_chunks(words, plan, tl):
         groups = [ws[a:b + 1] for a, b in plan["chunks"]]
     else:
         groups, cur = [], []
-        lim = 3 if STYLES[plan.get("style", "A")]["sub"] == "script" else 4
+        lim = plan.get("sub_words") or (3 if STYLES[plan.get("style", "A")]["sub"] == "script" else 4)
         for j, x in enumerate(ws):
             rest = next((k for k in range(j, min(j + 3, len(ws))) if ws[k]["w"][-1:] in ".,!?:;"), None)
             soon = rest is not None and len(cur) + (rest - j + 1) <= lim + 1   # не отрывать последнее слово фразы
@@ -322,10 +359,12 @@ def make_chunks(words, plan, tl):
 
 
 def hidden(t, plan, tl, els):
+    sub = plan.get("sub_mode") or STYLES[plan["style"]]["sub"]
     for el in els:
+        if el["kind"] == "type" and el["s"] <= t < el["e"]: return True
         if el["kind"] in ("box", "neon") and el.get("pos", "sub") == "sub" and el["s"] - 0.05 <= t < el["e"]: return True
-        if el["kind"] == "poster" and STYLES[plan["style"]]["sub"] == "script" and el["s"] - 0.05 <= t < el["e"]: return True
-        if el["kind"] == "script" and STYLES[plan["style"]]["sub"] == "script" and el["s"] - 0.05 <= t < el["e"]: return True
+        if el["kind"] == "poster" and sub == "script" and el["s"] - 0.05 <= t < el["e"]: return True
+        if el["kind"] == "script" and sub == "script" and el["s"] - 0.05 <= t < el["e"]: return True
     return any(tl.o(a) <= t < tl.o(b) for a, b in plan.get("hide_words", []))
 
 
@@ -377,8 +416,13 @@ class Proj:
 
     def compose(s, fr, t):
         z = zoom(t, s.els)
+        zs = s.plan.get("zoom_src")   # [[начало, конец, зум], …] в секундах исходника — «прыгающий» наезд
+        if zs:
+            src = s.tl.src(t)
+            for a, b, zz in zs:
+                if a <= src < b: z *= zz
         if z > 1.001:
-            ax, ay = 540, 1000
+            ax, ay = 540, (s.look.eye + 80 if zs else 1000)
             fr = fr.resize((W, H), Image.BICUBIC, box=(ax - ax / z, ay - ay / z, ax + (W - ax) / z, ay + (H - ay) / z))
         cv = fr.convert("RGBA")
         for el in s.els:
@@ -463,7 +507,18 @@ def cmd_render(a):
     # громкость голоса до SFX: ориентир по RMS речи
     L = int(tl.dur * SR); mix = np.zeros(L + SR, np.float32); mix[:min(len(voice), L)] = voice[:L]
     B = sfx_bank()
+    for a_, b_, z_ in p.get("zoom_src", []):
+        for b in (tl.o(a_), tl.o(b_)):
+            i = int(max(0, b - 0.12) * SR); snd = B["swish"]
+            mix[i:i + len(snd)] += snd[:len(mix) - i] * 0.035 * (np.abs(voice).max() + 1e-6)
     for el in pr.els:
+        if el["kind"] == "type":
+            for j, ch in enumerate(el["text"]):
+                if ch == " ": continue
+                i = int((el["s"] + 0.2 + j * el.get("cps", 0.07)) * SR); snd = B["tick"] * (0.8 + 0.4 * ((j * 7) % 5) / 5)
+                mix[i:i + len(snd)] += snd[:len(mix) - i] * 0.16 * (np.abs(voice).max() + 1e-6)
+            snd = B["boom"]; i = int(el["s"] * SR); mix[i:i + len(snd)] += snd[:len(mix) - i] * .25 * (np.abs(voice).max() + 1e-6)
+            continue
         i = int(max(0, el["s"] - 0.03) * SR)
         for nm, g in ({"poster": [("boom", .22), ("swish", .06)], "box": [("pop", .2)], "neon": [("pop", .2)],
                        "script": [("swish", .05)]}[el["kind"]]):
