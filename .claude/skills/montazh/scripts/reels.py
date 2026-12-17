@@ -535,11 +535,9 @@ def cmd_render(a):
          "loudnorm=I=-14:TP=-1.5:LRA=11:measured_I=%s:measured_TP=%s:measured_LRA=%s:measured_thresh=%s:offset=%s:linear=true"
          % (m["input_i"], m["input_tp"], m["input_lra"], m["input_thresh"], m["target_offset"]),
          "-ar", str(SR), "-c:a", "pcm_s16le", mn])
-    # видео
-    vp, vl = [], []
-    for i, (x, y) in enumerate(tl.segs):
-        vp.append("[0:v]trim=%.4f:%.4f,setpts=PTS-STARTPTS[v%d]" % (x, y, i)); vl.append("[v%d]" % i)
-    vfc = ";".join(vp) + ";" + "".join(vl) + "concat=n=%d:v=1:a=0,fps=30,%s[vo]" % (len(vl), pr.vf())
+    # видео: весь исходник в 30 к/с, кадр для каждого выходного момента берём по точному времени исходника
+    #        (trim по склейкам терял доли кадра на каждой склейке → картинка отставала от голоса)
+    vfc = "[0:v]fps=30,%s[vo]" % pr.vf()
     os.makedirs("3-готово", exist_ok=True)
     out = a.out
     if not out:
@@ -550,6 +548,7 @@ def cmd_render(a):
     kbps = int(min(12000, (a.max_mb * 8 * 1024 * 0.92) / tl.dur - 192))
     dec = subprocess.Popen(["ffmpeg", "-v", "error", "-i", p["source"], "-filter_complex", vfc, "-map", "[vo]", "-f",
                             "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
+    src_i = -1
     enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "1080x1920", "-r",
                             "30", "-i", "-", "-i", mn, "-map", "0:v", "-map", "1:a",
                             "-vf", "scale=out_color_matrix=bt709:in_range=full:out_range=tv,format=yuv420p",
@@ -559,8 +558,12 @@ def cmd_render(a):
                             "-movflags", "+faststart", out], stdin=subprocess.PIPE)
     FS = W * H * 3; last = None; t0 = time.time()
     for i in range(N):
-        buf = dec.stdout.read(FS)
-        if len(buf) == FS: last = Image.frombytes("RGB", (W, H), buf)
+        want = int(round(tl.src(i / FPS) * 30))
+        while src_i < want:
+            buf = dec.stdout.read(FS)
+            if len(buf) < FS: break
+            src_i += 1
+            if src_i >= want: last = Image.frombytes("RGB", (W, H), buf)
         enc.stdin.write(pr.compose(last, i / FPS).tobytes())
         if i % 150 == 0: print("кадр %d/%d  %.0f с" % (i, N, time.time() - t0), flush=True)
     enc.stdin.close(); enc.wait(); dec.kill()
