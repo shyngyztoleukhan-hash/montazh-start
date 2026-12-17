@@ -161,20 +161,35 @@ def final_frame(pr, last, dt):
     return cv.convert("RGB")
 
 
-def title_frame(first, text, dt, n):
-    cv = first.filter(ImageFilter.GaussianBlur(6)).convert("RGBA")
-    cv.alpha_composite(Image.new("RGBA", (W, H), (0, 0, 0, 185)))
-    f = R.font("Montserrat-ExtraBold", 84); d = ImageDraw.Draw(cv)
-    words = text.split(); lines = []; cur = ""
-    for w_ in words:
-        if d.textlength((cur + " " + w_).strip(), font=f) > 900: lines.append(cur); cur = w_
-        else: cur = (cur + " " + w_).strip()
-    lines.append(cur)
-    y = 960 - len(lines) * 105 / 2
-    for l in lines: d.text((540, y + 52), l, font=f, fill=(255, 255, 255), anchor="mm"); y += 105
-    im = cv.convert("RGB")
-    fade = min(clamp(dt / 0.25), clamp((n - dt) / 0.25))
-    return Image.blend(Image.new("RGB", (W, H)), im, fade)
+def title_frame(first, text, dt, n, color=None):
+    """Заставка: затемнение, слова вылетают по одному (pop + свечение). color — цвет текста (по умолчанию белый)."""
+    dim = ease(dt / 0.35)
+    cv = Image.blend(first, first.filter(ImageFilter.GaussianBlur(9)), dim).convert("RGBA")
+    cv.alpha_composite(Image.new("RGBA", (W, H), (0, 0, 0, int(195 * dim))))
+    col = tuple(color or (255, 255, 255)) + (255,)
+    lines = text.split("|") if "|" in text else None
+    if not lines:
+        f0 = R.font("Montserrat-ExtraBold", 92); d = ImageDraw.Draw(cv); lines = []; cur = ""
+        for w_ in text.split():
+            if d.textlength((cur + " " + w_).strip(), font=f0) > 880: lines.append(cur); cur = w_
+            else: cur = (cur + " " + w_).strip()
+        lines.append(cur)
+    size = min(R.fit("Montserrat-ExtraBold", l, 104, 900).size for l in lines); f = R.font("Montserrat-ExtraBold", size)
+    lh = size * 1.18; y0 = 960 - (len(lines) - 1) * lh / 2; k_ = 0
+    for i, l in enumerate(lines):
+        ws = l.split(); d = ImageDraw.Draw(cv); sp = d.textlength(" ", font=f)
+        wl = [d.textlength(w_, font=f) for w_ in ws]; x = 540 - (sum(wl) + sp * (len(ws) - 1)) / 2
+        for w_, ww in zip(ws, wl):
+            t0 = 0.3 + 0.13 * k_; k_ += 1
+            k = back((dt - t0) / 0.28)
+            if k > 0:
+                im = R.text_img(w_, f, col, False)
+                R.put(cv, im.filter(ImageFilter.GaussianBlur(14)), x + ww / 2, y0 + i * lh, 0.6 + 0.4 * clamp(k, 0, 1.2), clamp(k) * 0.85)
+                R.put(cv, im, x + ww / 2, y0 + i * lh + 40 * (1 - clamp(k)), 0.6 + 0.4 * clamp(k, 0, 1.2), clamp(k))
+            x += ww + sp
+    out = cv.convert("RGB")
+    fo = clamp((n - dt) / 0.2)
+    return Image.blend(Image.new("RGB", (W, H)), out, fo) if fo < 1 else out
 
 
 def sketch(path, ts=None):
@@ -226,7 +241,10 @@ def render(path, max_mb=80):
     parts = []
     if p.get("title_card"):
         tc = p["title_card"]; n = int(tc.get("len", 2.2) * FPS); first = _grab_out(body, ss=0)
-        _encode_frames(lambda t: title_frame(first, tc["text"], t, tc.get("len", 2.2)), n, [("swish", 0.05, 0.1)], wd + "/title.mp4", tc.get("len", 2.2))
+        col = R.hexrgb(tc["color"]) if tc.get("color") else None
+        nw = len(tc["text"].replace("|", " ").split())
+        ev = [("swish", 0.0, 0.12), ("boom", 0.3, 0.35)] + [("tick", 0.3 + 0.13 * j, 0.1) for j in range(1, nw)]
+        _encode_frames(lambda t: title_frame(first, tc["text"], t, tc.get("len", 2.2), col), n, ev, wd + "/title.mp4", tc.get("len", 2.2))
         parts.append(wd + "/title.mp4")
     parts.append(body)
     if p.get("final"):
