@@ -123,6 +123,38 @@ def sticker(cv, nn, dt):
     R.put(cv, card, 540, nn.get("y", 420) + 40 * (1 - ease(dt / 0.3)), 0.5 + 0.5 * k, clamp(dt / 0.08))
 
 
+
+# ---------------- карточки-скриншоты (сторис и т.п.) ----------------
+_ov_cache = {}
+def _ov_img(path, w):
+    key = (path, w)
+    if key not in _ov_cache:
+        im = Image.open(path).convert("RGB"); h = int(im.height * w / im.width)
+        im = im.resize((w, h), Image.LANCZOS)
+        m = Image.new("L", (w, h), 0); ImageDraw.Draw(m).rounded_rectangle((0, 0, w - 1, h - 1), 26, fill=255)
+        b = 6; card = Image.new("RGBA", (w + 2 * b, h + 2 * b), (0, 0, 0, 0))
+        ImageDraw.Draw(card).rounded_rectangle((0, 0, w + 2 * b - 1, h + 2 * b - 1), 30, fill=(255, 255, 255, 255))
+        im = im.convert("RGBA"); im.putalpha(m); card.alpha_composite(im, (b, b))
+        sh = Image.new("RGBA", (card.width + 80, card.height + 80), (0, 0, 0, 0))
+        sm = Image.new("L", card.size, 0); sm.paste(card.split()[3])
+        sh.paste((0, 0, 0, 150), (40, 52), sm); sh = sh.filter(ImageFilter.GaussianBlur(18)); sh.alpha_composite(card, (40, 40))
+        _ov_cache[key] = sh
+    return _ov_cache[key]
+
+def overlays(cv, p, t):
+    ovs = p.get("overlays", [])
+    for j, o in enumerate(ovs):
+        nxt = ovs[j + 1]["s"] if j + 1 < len(ovs) else 1e9
+        out_t = 0.0 if nxt - o["e"] < 0.15 else 0.22
+        if not (o["s"] <= t < o["e"] + out_t): continue
+        dt = t - o["s"]; k = back(dt / 0.32); a = clamp(dt / 0.1)
+        if t > o["e"]: a *= 1 - (t - o["e"]) / out_t
+        rot = o.get("rot", -4 if j % 2 == 0 else 3)
+        im = _ov_img(o["img"], o.get("w", 360))
+        im = im.rotate(rot * (0.4 + 0.6 * clamp(k, 0, 1)), Image.BICUBIC, expand=True)
+        R.put(cv, im, o.get("x", 260), o.get("y", 1240) + 70 * (1 - clamp(k)), 0.7 + 0.3 * clamp(k, 0, 1.15), a)
+
+
 # ---------------- сборка кадра ----------------
 _orig = R.Proj.compose
 _cam = {}
@@ -133,10 +165,14 @@ def compose(s, fr, t):
         if key not in _cam: _cam[key] = Cam(p, int(s.tl.dur * FPS) + 2)
         b = _cam[key].box(int(round(t * FPS)))
         if abs(b[2] - b[0] - W) > 0.5: fr = fr.resize((W, H), Image.BICUBIC, box=b)
+    ov_on = any(o["s"] - 0.05 <= t < o["e"] + 0.25 for o in p.get("overlays", []))
+    s.look.sub_x = p.get("overlay_sub_x", 700) if ov_on else 540   # субтитры отходят от карточки
     im = _orig(s, fr, t)
     st = p.get("sticker")
     if st and st["s"] <= t < st["e"] + 0.2:
         cv = im.convert("RGBA"); sticker(cv, st, t - st["s"]); im = cv.convert("RGB")
+    if p.get("overlays"):
+        cv = im.convert("RGBA"); overlays(cv, p, t); im = cv.convert("RGB")
     return im
 R.Proj.compose = compose
 
@@ -238,6 +274,20 @@ def render(path, max_mb=80):
     wd = ".work/%s" % p["name"]; os.makedirs(wd, exist_ok=True)
     body = wd + "/body.mp4"
     R.cmd_render(types.SimpleNamespace(plan=path, out=body, max_mb=max_mb))
+    if p.get("overlays"):   # свист + щелчок на каждой карточке
+        B = R.sfx_bank(); L = int((pr.tl.dur + 1) * SR); a = np.zeros(L, np.float32)
+        for o in p["overlays"]:
+            for nm, d0, g in (("swish", -0.03, 0.5), ("pop", 0.05, 0.35)):
+                i = int(max(0, o["s"] + d0) * SR); a[i:i + len(B[nm])] += B[nm][:L - i] * g
+        aw = wd + "/ov.wav"
+        with wave.open(aw, "wb") as w_:
+            w_.setnchannels(1); w_.setsampwidth(2); w_.setframerate(SR)
+            w_.writeframes((np.clip(a, -1, 1) * 32767 * 0.25).astype(np.int16).tobytes())
+        b2 = wd + "/body_ov.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", body, "-i", aw, "-filter_complex",
+                        "[0:a][1:a]amix=inputs=2:duration=first:normalize=0[a]", "-map", "0:v", "-map", "[a]", "-c:v", "copy",
+                        "-c:a", "aac", "-b:a", "192k", b2], check=True)
+        os.replace(b2, body)
     parts = []
     if p.get("title_card"):
         tc = p["title_card"]; n = int(tc.get("len", 2.2) * FPS); first = _grab_out(body, ss=0)

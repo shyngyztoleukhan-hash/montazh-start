@@ -286,7 +286,7 @@ class Look:
                 f = fit(s.st["word_font"], x["w"], 62, 700)
                 k = ease((t - x["s"] + 0.03) / 0.1)
                 put(cv, text_img(x["w"].lower() if s.key == "B" else x["w"], f, (255, 255, 255, 255), True),
-                    540, sy + 10 * (1 - k), 1, k * ko)
+                    getattr(s, "sub_x", 540), sy + 10 * (1 - k), 1, k * ko)
 
 
 def make_chunks(words, plan, tl):
