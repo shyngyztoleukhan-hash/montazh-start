@@ -345,12 +345,12 @@ def faces(src, out):
         print(k, len(v), "/", len(res), "кадров с лицом")
 
 
-def cover(src, t, out, white, accent, style="B"):
+def cover(src, t, out, white, accent, style="B", color=None):
     im = _grab_out(src, ss=t).convert("RGBA")
     g = np.zeros((H, W), np.uint8)
     for y in range(0, 1000): g[y, :] = int(150 * (1 - y / 1000) ** 1.3)
     lay = Image.new("RGBA", (W, H), (8, 8, 12, 0)); lay.putalpha(Image.fromarray(g)); im.alpha_composite(lay)
-    acc = R.hexrgb(R.STYLES[style]["accent"]) + (255,)
+    acc = R.hexrgb(color or R.STYLES[style]["accent"]) + (255,)
     y = 290; fw = R.font("Montserrat-ExtraBold", 80)
     for l in white.split("|"):
         ti = R.text_img(l, fw, (255, 255, 255, 255), False)
@@ -374,5 +374,5 @@ if __name__ == "__main__":
     elif c == "faces": faces(sys.argv[2], sys.argv[3])
     elif c == "cover":
         st = sys.argv[sys.argv.index("--style") + 1] if "--style" in sys.argv else "B"
-        cover(sys.argv[2], float(sys.argv[3]), sys.argv[4], sys.argv[5], sys.argv[6], st)
+        cover(sys.argv[2], float(sys.argv[3]), sys.argv[4], sys.argv[5], sys.argv[6], st, sys.argv[sys.argv.index("--color") + 1] if "--color" in sys.argv else None)
     else: print(__doc__)
