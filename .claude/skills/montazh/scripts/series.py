@@ -82,7 +82,10 @@ class Cam:
         k = 9
         ker = np.hanning(k + 2)[1:-1]; ker /= ker.sum()
         sm = lambda a: np.convolve(np.pad(a, k, mode="edge"), ker, "same")[k:-k]
-        s.x, s.y, s.z, s.oy = sm(tx), sm(ty), sm(tz), sm(oy)
+        kp = int(plan.get("cam_smooth", k))           # сглаживание положения (кадры): больше = камера спокойнее
+        kerp = np.hanning(kp + 2)[1:-1]; kerp /= kerp.sum()
+        smp = lambda a: np.convolve(np.pad(a, kp, mode="edge"), kerp, "same")[kp:-kp]
+        s.x, s.y, s.z, s.oy = smp(tx), smp(ty), sm(tz), sm(oy)
         for sh in plan.get("shots", []):            # «рывок» без сглаживания
             if sh.get("snap"):
                 a = int(sh["s"] * FPS)
