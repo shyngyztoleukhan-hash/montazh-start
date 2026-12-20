@@ -153,6 +153,9 @@ def overlays(cv, p, t):
         dt = t - o["s"]; k = back(dt / 0.32); a = clamp(dt / 0.1)
         if t > o["e"]: a *= 1 - (t - o["e"]) / out_t
         rot = o.get("rot", -4 if j % 2 == 0 else 3)
+        if o.get("plain"):   # готовая плашка без рамки и поворота
+            im = Image.open(o["img"]).convert("RGBA")
+            R.put(cv, im, o.get("x", 540), o.get("y", 260) - 30 * (1 - clamp(k)), 0.85 + 0.15 * clamp(k, 0, 1.1), a); continue
         im = _ov_img(o["img"], o.get("w", 360))
         im = im.rotate(rot * (0.4 + 0.6 * clamp(k, 0, 1)), Image.BICUBIC, expand=True)
         R.put(cv, im, o.get("x", 260), o.get("y", 1240) + 70 * (1 - clamp(k)), 0.7 + 0.3 * clamp(k, 0, 1.15), a)
@@ -168,7 +171,7 @@ def compose(s, fr, t):
         if key not in _cam: _cam[key] = Cam(p, int(s.tl.dur * FPS) + 2)
         b = _cam[key].box(int(round(t * FPS)))
         if abs(b[2] - b[0] - W) > 0.5: fr = fr.resize((W, H), Image.BICUBIC, box=b)
-    ov_on = any(o["s"] - 0.05 <= t < o["e"] + 0.25 for o in p.get("overlays", []))
+    ov_on = any(o["s"] - 0.05 <= t < o["e"] + 0.25 for o in p.get("overlays", []) if not o.get("plain"))
     s.look.sub_x = p.get("overlay_sub_x", 700) if ov_on else 540   # субтитры отходят от карточки
     im = _orig(s, fr, t)
     st = p.get("sticker")
