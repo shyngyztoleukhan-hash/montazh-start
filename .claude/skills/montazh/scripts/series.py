@@ -112,7 +112,7 @@ def emoji_img(ch, size):
 def sticker(cv, nn, dt):
     txt = nn["lines"]; f = R.font("Montserrat-Bold", 62)
     em = emoji_img(nn.get("emoji", ""), 76) if nn.get("emoji") else None
-    tw = max(f.getlength(l) for l in txt) + (80 if em else 0)
+    tw = max(f.getlength(l) for l in txt) + (100 if em else 0)
     w, h = int(tw + 90), int(82 * len(txt) + 60)
     card = Image.new("RGBA", (w + 60, h + 60), (0, 0, 0, 0)); d = ImageDraw.Draw(card)
     sh = Image.new("RGBA", card.size, (0, 0, 0, 0)); ImageDraw.Draw(sh).rounded_rectangle((30, 38, 30 + w, 38 + h), 34, fill=(0, 0, 0, 120))
@@ -174,9 +174,9 @@ def compose(s, fr, t):
     ov_on = any(o["s"] - 0.05 <= t < o["e"] + 0.25 for o in p.get("overlays", []) if not o.get("plain"))
     s.look.sub_x = p.get("overlay_sub_x", 700) if ov_on else 540   # субтитры отходят от карточки
     im = _orig(s, fr, t)
-    st = p.get("sticker")
-    if st and st["s"] <= t < st["e"] + 0.2:
-        cv = im.convert("RGBA"); sticker(cv, st, t - st["s"]); im = cv.convert("RGB")
+    for st in p.get("stickers", []) + ([p["sticker"]] if p.get("sticker") else []):
+        if st["s"] <= t < st["e"] + 0.2:
+            cv = im.convert("RGBA"); sticker(cv, st, t - st["s"]); im = cv.convert("RGB")
     if p.get("overlays"):
         cv = im.convert("RGBA"); overlays(cv, p, t); im = cv.convert("RGB")
     return im
