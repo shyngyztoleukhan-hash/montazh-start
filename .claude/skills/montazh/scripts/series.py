@@ -40,6 +40,20 @@ def neon_ml(s, cv, el, t):
     y0 = s.st["sub_y"] if el.get("pos", "sub") == "sub" else el.get("y", 360)
     size = min(R.fit(s.st["key_font"], l, 118, 860).size for l in lines)
     f = R.font(s.st["key_font"], size); lh = size * 1.08
+    if el.get("frame"):   # неоновая рамка вокруг всех строк
+        size = min(R.fit(s.st["key_font"], l, 104, 760).size for l in lines); f = R.font(s.st["key_font"], size); lh = size * 1.08
+        tc = R.hexrgb(el["text_color"]) if el.get("text_color") else s.acc
+        ims = [R.text_img(l, f, tc + (255,), False) for l in lines]; ims = [m.crop(m.getbbox()) for m in ims]
+        px, py, b = 54, 42, 30; tw_ = max(m.width for m in ims); th = int(lh * (len(lines) - 1) + ims[-1].height)
+        fr = Image.new("RGBA", (tw_ + 2 * px + 2 * b, th + 2 * py + 2 * b), (0, 0, 0, 0))
+        ImageDraw.Draw(fr).rounded_rectangle((b, b, fr.width - b - 1, fr.height - b - 1), 28, outline=s.acc + (255,), width=7,
+                                             fill=(0, 0, 0, 120) if el.get("text_color") else None)
+        for i, m in enumerate(ims): fr.alpha_composite(m, ((fr.width - m.width) // 2, int(b + py + i * lh)))
+        gl = Image.new("RGBA", fr.size, (0, 0, 0, 0))
+        ImageDraw.Draw(gl).rounded_rectangle((b, b, fr.width - b - 1, fr.height - b - 1), 28, outline=s.acc + (255,), width=7)
+        glow = gl.filter(ImageFilter.GaussianBlur(16)); sc = 0.8 + 0.2 * clamp(k, 0, 1.2)
+        R.put(cv, glow, 540, y0, sc, clamp(k) * ko); R.put(cv, glow, 540, y0, sc, clamp(k) * ko * 0.6)
+        R.put(cv, fr, 540, y0, sc, clamp(k) * ko); return
     for i, l in enumerate(lines):
         y = y0 + (i - (len(lines) - 1) / 2) * lh
         im = R.text_img(l, f, s.acc + (255,), False)
