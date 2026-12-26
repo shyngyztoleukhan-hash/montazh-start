@@ -187,6 +187,7 @@ def compose(s, fr, t):
         if abs(b[2] - b[0] - W) > 0.5: fr = fr.resize((W, H), Image.BICUBIC, box=b)
     ov_on = any(o["s"] - 0.05 <= t < o["e"] + 0.25 for o in p.get("overlays", []) if not o.get("plain"))
     s.look.sub_x = p.get("overlay_sub_x", 700) if ov_on else 540   # субтитры отходят от карточки
+    if p.get("sub_y") and s.look.st.get("sub_y") != p["sub_y"]: s.look.st = dict(s.look.st, sub_y=p["sub_y"])   # своя высота субтитров
     im = _orig(s, fr, t)
     for st in p.get("stickers", []) + ([p["sticker"]] if p.get("sticker") else []):
         if st["s"] <= t < st["e"] + 0.2:
