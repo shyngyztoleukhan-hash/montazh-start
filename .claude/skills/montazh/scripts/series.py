@@ -23,7 +23,7 @@
   "final": {"len":2.4,"text":"А твои родители|понимают, чем ты|занимаешься?"},
   "title_card": {"len":2.2,"text":"Зачем эксперту продюсер"}
 """
-import json, os, subprocess, sys, types, wave
+import json, math, os, subprocess, sys, types, wave
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import reels as R
@@ -188,13 +188,25 @@ def compose(s, fr, t):
     ov_on = any(o["s"] - 0.05 <= t < o["e"] + 0.25 for o in p.get("overlays", []) if not o.get("plain"))
     s.look.sub_x = p.get("overlay_sub_x", 700) if ov_on else 540   # субтитры отходят от карточки
     if p.get("sub_y") and s.look.st.get("sub_y") != p["sub_y"]: s.look.st = dict(s.look.st, sub_y=p["sub_y"])   # своя высота субтитров
+    if p.get("sub_look") and not s.look.st.get("_sl"): s.look.st = dict(s.look.st, _sl=1, **p["sub_look"])   # шрифт/размер/режим субтитров
     im = _orig(s, fr, t)
     for st in p.get("stickers", []) + ([p["sticker"]] if p.get("sticker") else []):
         if st["s"] <= t < st["e"] + 0.2:
             cv = im.convert("RGBA"); sticker(cv, st, t - st["s"]); im = cv.convert("RGB")
     if p.get("overlays"):
         cv = im.convert("RGBA"); overlays(cv, p, t); im = cv.convert("RGB")
+    if p.get("emojis"):
+        cv = im.convert("RGBA"); emojis(cv, p, t, s.tl); im = cv.convert("RGB")
     return im
+
+
+def emojis(cv, p, t, tl):   # смайлик всплывает у головы, чуть покачивается (времена — исходника)
+    for e0 in p["emojis"]:
+        e = dict(e0, s=tl.o(e0["s"]), e=tl.o(e0["e"]))
+        if not (e["s"] <= t < e["e"] + 0.2): continue
+        dt = t - e["s"]; k = back(dt / 0.35); a = clamp(dt / 0.1) * (1 - clamp((t - e["e"]) / 0.2))
+        im = emoji_img(e["emoji"], e.get("size", 120)).rotate(8 * math.sin(dt * 2.4), Image.BICUBIC, expand=True)
+        R.put(cv, im, e.get("x", 840), e.get("y", 470) - 12 * math.sin(dt * 1.8) + 40 * (1 - clamp(k)), 0.4 + 0.6 * clamp(k, 0, 1.2), a)
 R.Proj.compose = compose
 
 

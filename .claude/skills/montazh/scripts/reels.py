@@ -264,7 +264,7 @@ class Look:
 
     def script(s, cv, el, t):
         ko = 1 - eio((t - el["e"] + 0.15) / 0.15)
-        f = fit(s.st["script_font"], el["text"], 96, 860)
+        f = fit(el.get("font", s.st["script_font"]), el["text"], el.get("size", 96), 900)
         put(cv, text_img(el["text"], f, (255, 255, 255, 255), True), 540, el.get("y", s.st["sub_y"] if s.st["sub"] == "script" else 300),
             1, ko, ease((t - el["s"]) / 0.35))
 
@@ -275,8 +275,9 @@ class Look:
             if not (c["s"] <= t < c["e"]): continue
             ko = clamp((c["e"] - t) / 0.1)
             if mode == "script":
-                txt = " ".join(x["w"] for x in c["items"]).lower()
-                f = fit(s.st["script_font"], txt, 88, 860)
+                txt = " ".join(x["w"] for x in c["items"])
+                if not s.st.get("keep_case"): txt = txt.lower()
+                f = fit(s.st["script_font"], txt, s.st.get("script_size", 88), 860)
                 put(cv, text_img(txt, f, (255, 255, 255, 255), True), 540, sy, 1, ko,
                     ease((t - c["s"]) / 0.3))
             else:   # одно слово за раз
