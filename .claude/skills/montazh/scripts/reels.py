@@ -265,6 +265,9 @@ class Look:
     def script(s, cv, el, t):
         ko = 1 - eio((t - el["e"] + 0.15) / 0.15)
         f = fit(el.get("font", s.st["script_font"]), el["text"], el.get("size", 96), 900)
+        if el.get("glow"):   # тёмная мягкая подложка под светлый фон
+            gl = text_img(el["text"], f, (0, 0, 0, 255), False).filter(ImageFilter.GaussianBlur(12))
+            for _ in range(2): put(cv, gl, 540, el.get("y", 300) + 3, 1, ko * el["glow"], ease((t - el["s"]) / 0.35))
         put(cv, text_img(el["text"], f, (255, 255, 255, 255), True), 540, el.get("y", s.st["sub_y"] if s.st["sub"] == "script" else 300),
             1, ko, ease((t - el["s"]) / 0.35))
 
