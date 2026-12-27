@@ -278,7 +278,10 @@ class Look:
                 txt = " ".join(x["w"] for x in c["items"])
                 if not s.st.get("keep_case"): txt = txt.lower()
                 f = fit(s.st["script_font"], txt, s.st.get("script_size", 88), 860)
-                put(cv, text_img(txt, f, (255, 255, 255, 255), True), 540, sy, 1, ko,
+                if s.st.get("sub_glow"):   # мягкая тёмная подложка — читается и на светлом, и на волосах
+                    gl = text_img(txt, f, (0, 0, 0, 255), False).filter(ImageFilter.GaussianBlur(9))
+                    put(cv, gl, 540, sy + 2, 1, ko * s.st["sub_glow"], ease((t - c["s"]) / 0.3)); put(cv, gl, 540, sy + 2, 1, ko * s.st["sub_glow"], ease((t - c["s"]) / 0.3))
+                put(cv, text_img(txt, f, tuple(s.st.get("sub_color", (255, 255, 255))) + (255,), s.st.get("sub_shadow", True)), 540, sy, 1, ko,
                     ease((t - c["s"]) / 0.3))
             else:   # одно слово за раз
                 cur = [x for x in c["items"] if x["s"] - 0.03 <= t]
